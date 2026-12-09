@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Polestar Tracker",
+    "slug": "polestar-tracker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "polestar-tracker",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

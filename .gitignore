@@ -1,0 +1,17 @@
+# Environments & Secrets
+.env
+*.db
+*.sqlite*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+npm-debug.log*
