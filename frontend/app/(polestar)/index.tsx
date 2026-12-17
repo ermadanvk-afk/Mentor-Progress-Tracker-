@@ -13,6 +13,7 @@ import { apiFetch } from '../../src/api/client';
 import { DateTimePickerField } from '../../src/components/DateTimePickerField';
 import { PageHeaderCard } from '../../src/components/PageHeaderCard';
 import { PaginatedListSection } from '../../src/components/PaginatedListSection';
+import { RichTextView } from '../../src/components/RichTextView';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useAutoRefresh } from '../../src/hooks/useAutoRefresh';
 import { makeSharedStyles } from '../../src/theme';
@@ -225,6 +226,32 @@ export default function PolestarHomeScreen() {
                 ))}
               </View>
 
+              {(() => {
+                const activeTicket = actionableTickets.find((t) => t.id === selectedTicketId);
+                if (!activeTicket) return null;
+                return (
+                  <View
+                    style={[
+                      styles.itemBox,
+                      {
+                        backgroundColor: colors.surface,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                      COORDINATOR INSTRUCTIONS • DUE {new Date(activeTicket.due_date).toLocaleDateString()}
+                    </Text>
+                    {activeTicket.description ? (
+                      <RichTextView text={activeTicket.description} />
+                    ) : (
+                      <Text style={sharedStyles.muted}>No additional instructions provided.</Text>
+                    )}
+                  </View>
+                );
+              })()}
+
               <Text style={[styles.label, { color: colors.text }]}>Session Date &amp; Time</Text>
               {(() => {
                 const activeTicket = actionableTickets.find((t) => t.id === selectedTicketId);
@@ -343,7 +370,7 @@ export default function PolestarHomeScreen() {
                     </Text>
                   </View>
                 </View>
-                {t.description ? <Text style={sharedStyles.muted}>{t.description}</Text> : null}
+                {t.description ? <RichTextView text={t.description} /> : null}
                 <Text style={sharedStyles.muted}>
                   Deadline: {new Date(t.due_date).toLocaleDateString()}
                 </Text>
@@ -386,7 +413,7 @@ export default function PolestarHomeScreen() {
                   </Text>
                 </View>
               </View>
-              <Text style={{ color: colors.text, fontSize: 14 }}>{q.message}</Text>
+              <RichTextView text={q.message} />
               {q.response ? (
                 <Text style={{ color: colors.success, fontSize: 13 }}>Your reply: {q.response}</Text>
               ) : (

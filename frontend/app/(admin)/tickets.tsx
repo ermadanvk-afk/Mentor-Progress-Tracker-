@@ -13,6 +13,8 @@ import { apiFetch } from '../../src/api/client';
 import { DateTimePickerField } from '../../src/components/DateTimePickerField';
 import { PageHeaderCard } from '../../src/components/PageHeaderCard';
 import { PaginatedListSection } from '../../src/components/PaginatedListSection';
+import { RichTextEditor } from '../../src/components/RichTextEditor';
+import { RichTextView } from '../../src/components/RichTextView';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useAutoRefresh } from '../../src/hooks/useAutoRefresh';
 import { makeSharedStyles } from '../../src/theme';
@@ -191,12 +193,10 @@ export default function AdminTicketsQueriesScreen() {
           value={title}
           onChangeText={setTitle}
         />
-        <TextInput
-          style={sharedStyles.input}
-          placeholder="Description / syllabus instructions"
-          placeholderTextColor={colors.muted}
+        <RichTextEditor
           value={description}
           onChangeText={setDescription}
+          placeholder="Description / syllabus instructions (Press Enter for new line, use B/I/List above)"
         />
         <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
           Ticket Deadline (Date &amp; Time)
@@ -286,12 +286,11 @@ export default function AdminTicketsQueriesScreen() {
           value={qSubject}
           onChangeText={setQSubject}
         />
-        <TextInput
-          style={sharedStyles.input}
-          placeholder="Message"
-          placeholderTextColor={colors.muted}
+        <RichTextEditor
           value={qMessage}
           onChangeText={setQMessage}
+          placeholder="Message (Press Enter for new line, use B/I/List above)"
+          minHeight={90}
         />
         <TouchableOpacity
           style={[sharedStyles.button, { backgroundColor: colors.adminAccent }]}
@@ -337,12 +336,11 @@ export default function AdminTicketsQueriesScreen() {
                       value={editTitle}
                       onChangeText={setEditTitle}
                     />
-                    <TextInput
-                      style={sharedStyles.input}
-                      placeholder="Description"
-                      placeholderTextColor={colors.muted}
+                    <RichTextEditor
                       value={editDescription}
                       onChangeText={setEditDescription}
+                      placeholder="Description / syllabus instructions"
+                      minHeight={90}
                     />
                     <DateTimePickerField value={editDueDate} onChange={setEditDueDate} />
                     <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -368,7 +366,7 @@ export default function AdminTicketsQueriesScreen() {
                         {badgeLabel}
                       </Text>
                     </View>
-                    {t.description ? <Text style={sharedStyles.muted}>{t.description}</Text> : null}
+                    {t.description ? <RichTextView text={t.description} /> : null}
                     <Text style={sharedStyles.muted}>
                       Month: {t.target_month} • Deadline: {new Date(t.due_date).toLocaleDateString()} • Completed: {t.completed_count ?? 0}/{t.total_polestars ?? 0} Polestars
                     </Text>
@@ -410,7 +408,7 @@ export default function AdminTicketsQueriesScreen() {
               <Text style={sharedStyles.subheading}>
                 {q.subject} ({q.polestar_name}) — {q.status.toUpperCase()}
               </Text>
-              <Text style={{ color: colors.text, fontSize: 13 }}>{q.message}</Text>
+              <RichTextView text={q.message} />
               {q.response ? (
                 <Text style={{ color: colors.success, fontSize: 13 }}>Reply: {q.response}</Text>
               ) : null}
