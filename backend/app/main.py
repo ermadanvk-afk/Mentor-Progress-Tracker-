@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +12,9 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    await init_db()
+    # Skip DDL on Vercel cold starts where schema is already provisioned
+    if os.getenv("VERCEL") != "1":
+        await init_db()
     yield
 
 

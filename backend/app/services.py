@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import Mentee, SessionLog, Ticket, User
+from app.models import SessionLog, Ticket, User
 from app.schemas import AlertItem, AttendanceItemOut, PolestarMonthlyStat, SessionOut
 
 
@@ -59,30 +59,16 @@ def format_session_out(
     )
 
 
-async def compute_polestar_monthly_stat(
-    db: AsyncSession,
+def _aggregate_stat(
     polestar: User,
-    month_str: str,
+    sessions: list[SessionLog],
+    month_ticket_ids: set[int],
 ) -> PolestarMonthlyStat:
-    start_dt, end_dt = month_bounds(month_str)
-
-    sess_res = await db.execute(
-        select(SessionLog)
-        .options(selectinload(SessionLog.attendance))
-        .where(
-            SessionLog.polestar_id == polestar.id,
-            SessionLog.session_datetime >= start_dt,
-            SessionLog.session_datetime < end_dt,
-        )
-    )
-    sessions = sess_res.scalars().all()
-
-    tickets_res = await db.execute(
-        select(Ticket).where(Ticket.target_month == month_str)
-    )
-    tickets = tickets_res.scalars().all()
-
-    completed_ticket_ids = {s.ticket_id for s in sessions if s.ticket_id is not None}
+    completed_ticket_ids = {
+        s.ticket_id
+        for s in sessions
+        if s.ticket_id is not None and s.approval_status != "rejected"
+    }
     total_att_records = sum(len(s.attendance) for s in sessions)
     present_att_records = sum(
         sum(1 for a in s.attendance if a.present) for s in sessions
@@ -98,35 +84,114 @@ async def compute_polestar_monthly_stat(
         delayed_count=sum(1 for s in sessions if s.is_delayed),
         pending_approval_count=sum(1 for s in sessions if s.approval_status == "pending_review"),
         avg_attendance_pct=avg_att,
-        tickets_completed=sum(1 for t in tickets if t.id in completed_ticket_ids),
-        tickets_total=len(tickets),
+        tickets_completed=sum(1 for tid in month_ticket_ids if tid in completed_ticket_ids),
+        tickets_total=len(month_ticket_ids),
     )
 
 
-async def compute_admin_alerts(db: AsyncSession) -> list[AlertItem]:
-    """Compute alerts for Polestars missing a session this week, having delayed sessions, or pending approvals."""
+async def compute_polestar_monthly_stat(
+    db: AsyncSession,
+    polestar: User,
+    month_str: str,
+) -> PolestarMonthlyStat:
+    start_dt, end_dt = month_bounds(month_str)
+    sess_res = await db.execute(
+        select(SessionLog)
+        .options(selectinload(SessionLog.attendance))
+        .where(
+            SessionLog.polestar_id == polestar.id,
+            SessionLog.session_datetime >= start_dt,
+            SessionLog.session_datetime < end_dt,
+        )
+    )
+    sessions = list(sess_res.scalars().all())
+    ticket_ids = set(
+        (await db.execute(select(Ticket.id).where(Ticket.target_month == month_str)))
+        .scalars()
+        .all()
+    )
+    return _aggregate_stat(polestar, sessions, ticket_ids)
+
+
+async def compute_all_polestars_monthly_stats(
+    db: AsyncSession,
+    polestars: list[User],
+    month_str: str,
+) -> list[PolestarMonthlyStat]:
+    """Compute monthly stats for all Polestars in 2 batched queries instead of N+1."""
+    if not polestars:
+        return []
+    start_dt, end_dt = month_bounds(month_str)
+
+    sess_res = await db.execute(
+        select(SessionLog)
+        .options(selectinload(SessionLog.attendance))
+        .where(
+            SessionLog.session_datetime >= start_dt,
+            SessionLog.session_datetime < end_dt,
+        )
+    )
+    sessions_by_polestar: dict[int, list[SessionLog]] = {}
+    for s in sess_res.scalars().all():
+        sessions_by_polestar.setdefault(s.polestar_id, []).append(s)
+
+    ticket_ids = set(
+        (await db.execute(select(Ticket.id).where(Ticket.target_month == month_str)))
+        .scalars()
+        .all()
+    )
+
+    return [
+        _aggregate_stat(p, sessions_by_polestar.get(p.id, []), ticket_ids)
+        for p in polestars
+    ]
+
+
+async def compute_admin_alerts(
+    db: AsyncSession,
+    polestars: list[User] | None = None,
+) -> list[AlertItem]:
+    """Compute alerts for all Polestars in 2 batched queries instead of 2*N+1."""
     monday, sunday = current_week_bounds()
     week_start_dt = datetime.combine(monday, time.min, tzinfo=timezone.utc)
     week_end_dt = datetime.combine(sunday + timedelta(days=1), time.min, tzinfo=timezone.utc)
     current_month = datetime.now(timezone.utc).strftime("%Y-%m")
     month_start_dt, month_end_dt = month_bounds(current_month)
 
-    polestars_res = await db.execute(
-        select(User).where(User.role == "polestar", User.status == "approved")
+    if polestars is None:
+        polestars_res = await db.execute(
+            select(User).where(User.role == "polestar", User.status == "approved")
+        )
+        polestars = list(polestars_res.scalars().all())
+
+    if not polestars:
+        return []
+
+    range_start = min(week_start_dt, month_start_dt)
+    range_end = max(week_end_dt, month_end_dt)
+
+    sess_res = await db.execute(
+        select(
+            SessionLog.polestar_id,
+            SessionLog.session_datetime,
+            SessionLog.is_delayed,
+            SessionLog.approval_status,
+        ).where(
+            SessionLog.session_datetime >= range_start,
+            SessionLog.session_datetime < range_end,
+        )
     )
-    polestars = polestars_res.scalars().all()
+    rows_by_polestar: dict[int, list[tuple]] = {}
+    for pid, sdt, is_delayed, approval_status in sess_res.all():
+        rows_by_polestar.setdefault(pid, []).append(
+            (ensure_utc(sdt), is_delayed, approval_status)
+        )
 
     alerts: list[AlertItem] = []
     for p in polestars:
-        week_sess_res = await db.execute(
-            select(SessionLog).where(
-                SessionLog.polestar_id == p.id,
-                SessionLog.session_datetime >= week_start_dt,
-                SessionLog.session_datetime < week_end_dt,
-            )
-        )
-        week_sessions = week_sess_res.scalars().all()
-        if not week_sessions:
+        p_rows = rows_by_polestar.get(p.id, [])
+        has_week_session = any(week_start_dt <= sdt < week_end_dt for sdt, _, _ in p_rows)
+        if not has_week_session:
             alerts.append(
                 AlertItem(
                     polestar_id=p.id,
@@ -137,16 +202,9 @@ async def compute_admin_alerts(db: AsyncSession) -> list[AlertItem]:
                 )
             )
 
-        month_sess_res = await db.execute(
-            select(SessionLog).where(
-                SessionLog.polestar_id == p.id,
-                SessionLog.session_datetime >= month_start_dt,
-                SessionLog.session_datetime < month_end_dt,
-            )
-        )
-        month_sessions = month_sess_res.scalars().all()
-        delayed_count = sum(1 for s in month_sessions if s.is_delayed)
-        pending_count = sum(1 for s in month_sessions if s.approval_status == "pending_review")
+        month_rows = [r for r in p_rows if month_start_dt <= r[0] < month_end_dt]
+        delayed_count = sum(1 for _, is_delayed, _ in month_rows if is_delayed)
+        pending_count = sum(1 for _, _, status in month_rows if status == "pending_review")
 
         if delayed_count > 0:
             alerts.append(

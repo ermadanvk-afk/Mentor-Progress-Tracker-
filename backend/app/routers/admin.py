@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query as QueryParam, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,13 +17,14 @@ from app.schemas import (
     SessionDecisionRequest,
     TicketCreate,
     TicketOut,
+    TicketUpdate,
     UserDecisionRequest,
     UserOut,
     WhitelistUserCreate,
 )
 from app.services import (
     compute_admin_alerts,
-    compute_polestar_monthly_stat,
+    compute_all_polestars_monthly_stats,
     ensure_utc,
     format_session_out,
 )
@@ -38,16 +39,13 @@ async def get_admin_overview(
     db: AsyncSession = Depends(get_db),
 ):
     selected_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
-    alerts = await compute_admin_alerts(db)
 
     polestars_res = await db.execute(
         select(User).where(User.role == "polestar", User.status == "approved").order_by(User.name)
     )
-    polestars = polestars_res.scalars().all()
-    polestar_stats = [
-        await compute_polestar_monthly_stat(db, p, selected_month)
-        for p in polestars
-    ]
+    polestars = list(polestars_res.scalars().all())
+    alerts = await compute_admin_alerts(db, polestars)
+    polestar_stats = await compute_all_polestars_monthly_stats(db, polestars, selected_month)
 
     pending_users_res = await db.execute(
         select(User).where(User.status == "pending").order_by(desc(User.created_at))
@@ -64,21 +62,23 @@ async def get_admin_overview(
     )
     pending_sessions_raw = pending_sess_res.scalars().all()
 
-    mentee_names = {
-        m.id: m.name for m in (await db.execute(select(Mentee))).scalars().all()
-    }
-    ticket_titles = {
-        t.id: t.title for t in (await db.execute(select(Ticket))).scalars().all()
-    }
-    user_names = {
-        u.id: u.name for u in (await db.execute(select(User))).scalars().all()
-    }
-    pending_sessions = [
-        format_session_out(
-            s, mentee_names, ticket_titles, user_names.get(s.polestar_id)
-        )
-        for s in pending_sessions_raw
-    ]
+    pending_sessions = []
+    if pending_sessions_raw:
+        mentee_names = {
+            m.id: m.name for m in (await db.execute(select(Mentee))).scalars().all()
+        }
+        ticket_titles = {
+            t.id: t.title for t in (await db.execute(select(Ticket))).scalars().all()
+        }
+        user_names = {
+            u.id: u.name for u in (await db.execute(select(User))).scalars().all()
+        }
+        pending_sessions = [
+            format_session_out(
+                s, mentee_names, ticket_titles, user_names.get(s.polestar_id)
+            )
+            for s in pending_sessions_raw
+        ]
 
     return {
         "month": selected_month,
@@ -282,6 +282,117 @@ async def create_ticket(
     )
 
 
+@router.patch("/tickets/{ticket_id}", response_model=TicketOut)
+async def update_ticket(
+    ticket_id: int,
+    body: TicketUpdate,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(Ticket).where(Ticket.id == ticket_id))
+    ticket = res.scalar_one_or_none()
+    if ticket is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+
+    if body.title is not None:
+        ticket.title = body.title.strip()
+    if body.description is not None:
+        ticket.description = body.description.strip() or None
+    if body.target_week_start is not None:
+        ticket.target_week_start = body.target_week_start
+    if body.target_month is not None:
+        ticket.target_month = body.target_month
+    if body.due_date is not None:
+        ticket.due_date = ensure_utc(body.due_date)
+
+    await db.commit()
+    await db.refresh(ticket)
+    return TicketOut(
+        id=ticket.id,
+        title=ticket.title,
+        description=ticket.description,
+        target_week_start=ticket.target_week_start,
+        target_month=ticket.target_month,
+        due_date=ensure_utc(ticket.due_date),
+        created_at=ensure_utc(ticket.created_at),
+    )
+
+
+@router.delete("/tickets/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_ticket(
+    ticket_id: int,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(Ticket).where(Ticket.id == ticket_id))
+    ticket = res.scalar_one_or_none()
+    if ticket is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+    await db.delete(ticket)
+    await db.commit()
+
+
+@router.get("/polestars/{polestar_id}/history")
+async def get_polestar_history(
+    polestar_id: int,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return complete session reviews, attendance records, and query communication for a mentor."""
+    user_res = await db.execute(
+        select(User)
+        .options(selectinload(User.mentees))
+        .where(User.id == polestar_id, User.role == "polestar")
+    )
+    polestar = user_res.scalar_one_or_none()
+    if polestar is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Polestar not found")
+
+    sess_res = await db.execute(
+        select(SessionLog)
+        .options(selectinload(SessionLog.attendance))
+        .where(SessionLog.polestar_id == polestar_id)
+        .order_by(desc(SessionLog.session_datetime))
+    )
+    sessions_raw = sess_res.scalars().all()
+
+    mentee_names = {m.id: m.name for m in polestar.mentees}
+    ticket_titles = {
+        t.id: t.title for t in (await db.execute(select(Ticket))).scalars().all()
+    }
+    sessions = [
+        format_session_out(s, mentee_names, ticket_titles, polestar.name)
+        for s in sessions_raw
+    ]
+
+    queries_res = await db.execute(
+        select(Query)
+        .where(or_(Query.polestar_id == polestar_id, Query.polestar_id.is_(None)))
+        .order_by(desc(Query.created_at))
+    )
+    queries = [
+        QueryOut(
+            id=q.id,
+            polestar_id=q.polestar_id,
+            polestar_name=polestar.name if q.polestar_id else "All Polestars (Broadcast)",
+            subject=q.subject,
+            message=q.message,
+            response=q.response,
+            status=q.status,
+            created_at=ensure_utc(q.created_at),
+            resolved_at=ensure_utc(q.resolved_at) if q.resolved_at else None,
+        )
+        for q in queries_res.scalars().all()
+    ]
+
+    return {
+        "polestar": UserOut.model_validate(polestar),
+        "mentees": [MenteeOut.model_validate(m) for m in polestar.mentees if m.is_active],
+        "sessions": sessions,
+        "queries": queries,
+    }
+
+
 @router.get("/queries", response_model=list[QueryOut])
 async def list_queries(
     _: User = Depends(require_admin),
@@ -368,10 +479,10 @@ async def broadcast_monthly_progress(
     polestars_res = await db.execute(
         select(User).where(User.role == "polestar", User.status == "approved").order_by(User.name)
     )
-    polestars = polestars_res.scalars().all()
+    polestars = list(polestars_res.scalars().all())
     stats = [
-        (await compute_polestar_monthly_stat(db, p, body.month)).model_dump()
-        for p in polestars
+        s.model_dump()
+        for s in await compute_all_polestars_monthly_stats(db, polestars, body.month)
     ]
 
     broadcast = MonthlyBroadcast(

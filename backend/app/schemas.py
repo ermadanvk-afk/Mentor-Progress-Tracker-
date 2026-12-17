@@ -66,6 +66,14 @@ class TicketCreate(BaseModel):
     due_date: datetime
 
 
+class TicketUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    target_week_start: Optional[date] = None
+    target_month: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}$")
+    due_date: Optional[datetime] = None
+
+
 class TicketOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int

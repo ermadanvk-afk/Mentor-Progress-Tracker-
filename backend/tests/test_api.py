@@ -232,3 +232,27 @@ async def test_full_polestar_workflow():
         broadcasts = res.json()
         assert len(broadcasts) == 1
         assert broadcasts[0]["month"] == current_month
+
+        # 11. Admin views complete mentor history (session reviews + attendance + queries)
+        res = await client.get(f"/api/admin/polestars/{polestar1_id}/history", headers=admin_headers)
+        assert res.status_code == 200
+        hist = res.json()
+        assert len(hist["sessions"]) == 1
+        assert hist["sessions"][0]["notes"] == "Great participation"
+        assert len(hist["queries"]) == 1
+        assert hist["queries"][0]["response"] == "Yes, Mentee C joined today."
+
+        # 12. Admin edits and deletes a ticket
+        res = await client.patch(
+            f"/api/admin/tickets/{ticket_id}",
+            headers=admin_headers,
+            json={"title": "Week 1 Python Updated"},
+        )
+        assert res.status_code == 200
+        assert res.json()["title"] == "Week 1 Python Updated"
+
+        res_del_ticket = await client.delete(
+            f"/api/admin/tickets/{ticket_id}",
+            headers=admin_headers,
+        )
+        assert res_del_ticket.status_code == 204

@@ -1,7 +1,6 @@
 from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 
@@ -25,10 +24,17 @@ def _normalize_db_url(url: str) -> str:
 settings = get_settings()
 db_url = _normalize_db_url(settings.database_url)
 
-# Use NullPool for serverless Postgres (Neon) or SQLite to avoid stale pooled connections
+# Reuse warm connections with pre_ping for fast Neon queries
 engine_kwargs: dict = {"echo": False}
 if "postgresql" in db_url:
-    engine_kwargs["poolclass"] = NullPool
+    engine_kwargs.update(
+        {
+            "pool_size": 3,
+            "max_overflow": 2,
+            "pool_pre_ping": True,
+            "pool_recycle": 300,
+        }
+    )
 
 engine = create_async_engine(db_url, **engine_kwargs)
 AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
