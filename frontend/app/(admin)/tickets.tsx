@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -33,6 +35,12 @@ export default function AdminTicketsQueriesScreen() {
     d.setHours(23, 59, 0, 0);
     return d;
   });
+
+  // Edit Ticket state
+  const [editingTicketId, setEditingTicketId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editDueDate, setEditDueDate] = useState<Date>(new Date());
 
   // New Query form
   const [targetPolestarId, setTargetPolestarId] = useState<number | null>(null);
@@ -89,6 +97,59 @@ export default function AdminTicketsQueriesScreen() {
     setDescription('');
     setFeedback('Weekly ticket broadcasted to all Polestars!');
     await loadAll();
+  }
+
+  function startEditTicket(t: Ticket) {
+    setEditingTicketId(t.id);
+    setEditTitle(t.title);
+    setEditDescription(t.description || '');
+    setEditDueDate(new Date(t.due_date));
+  }
+
+  async function handleSaveTicketEdit() {
+    if (!editingTicketId || !editTitle.trim()) return;
+    const ref = new Date(editDueDate);
+    const day = ref.getDay();
+    const diffToMon = ref.getDate() - day + (day === 0 ? -6 : 1);
+    const mondayDate = new Date(ref);
+    mondayDate.setDate(diffToMon);
+    const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    const monday = `${mondayDate.getFullYear()}-${pad2(mondayDate.getMonth() + 1)}-${pad2(mondayDate.getDate())}`;
+    const month = `${editDueDate.getFullYear()}-${pad2(editDueDate.getMonth() + 1)}`;
+
+    await apiFetch(`/api/admin/tickets/${editingTicketId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: editTitle.trim(),
+        description: editDescription.trim() || null,
+        target_week_start: monday,
+        target_month: month,
+        due_date: editDueDate.toISOString(),
+      }),
+    });
+    setEditingTicketId(null);
+    setFeedback('Ticket updated!');
+    await loadAll();
+  }
+
+  async function handleDeleteTicket(ticketId: number, ticketTitle: string) {
+    const confirmDelete = async () => {
+      await apiFetch(`/api/admin/tickets/${ticketId}`, { method: 'DELETE' });
+      if (editingTicketId === ticketId) setEditingTicketId(null);
+      setFeedback('Ticket deleted.');
+      await loadAll();
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`Delete ticket "${ticketTitle}"?`)) {
+        await confirmDelete();
+      }
+      return;
+    }
+    Alert.alert('Delete Ticket', `Delete "${ticketTitle}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: confirmDelete },
+    ]);
   }
 
   async function handleCreateQuery() {
@@ -264,17 +325,69 @@ export default function AdminTicketsQueriesScreen() {
                 : t.status === 'overdue'
                 ? 'OVERDUE'
                 : 'OPEN';
+            const isEditing = editingTicketId === t.id;
             return (
               <View key={t.id} style={[styles.listItem, { backgroundColor: colors.surface }]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={sharedStyles.subheading}>{t.title}</Text>
-                  <Text style={{ color: badgeColor, fontSize: 12, fontWeight: '700' }}>
-                    {badgeLabel}
-                  </Text>
-                </View>
-                <Text style={sharedStyles.muted}>
-                  Month: {t.target_month} • Deadline: {new Date(t.due_date).toLocaleDateString()} • Completed: {t.completed_count ?? 0}/{t.total_polestars ?? 0} Polestars
-                </Text>
+                {isEditing ? (
+                  <View style={{ gap: 8 }}>
+                    <TextInput
+                      style={sharedStyles.input}
+                      placeholder="Ticket title"
+                      placeholderTextColor={colors.muted}
+                      value={editTitle}
+                      onChangeText={setEditTitle}
+                    />
+                    <TextInput
+                      style={sharedStyles.input}
+                      placeholder="Description"
+                      placeholderTextColor={colors.muted}
+                      value={editDescription}
+                      onChangeText={setEditDescription}
+                    />
+                    <DateTimePickerField value={editDueDate} onChange={setEditDueDate} />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: colors.success }]}
+                        onPress={handleSaveTicketEdit}
+                      >
+                        <Text style={styles.actionBtnText}>Save</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: colors.muted }]}
+                        onPress={() => setEditingTicketId(null)}
+                      >
+                        <Text style={styles.actionBtnText}>Cancel</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <Text style={[sharedStyles.subheading, { flex: 1 }]}>{t.title}</Text>
+                      <Text style={{ color: badgeColor, fontSize: 12, fontWeight: '700' }}>
+                        {badgeLabel}
+                      </Text>
+                    </View>
+                    {t.description ? <Text style={sharedStyles.muted}>{t.description}</Text> : null}
+                    <Text style={sharedStyles.muted}>
+                      Month: {t.target_month} • Deadline: {new Date(t.due_date).toLocaleDateString()} • Completed: {t.completed_count ?? 0}/{t.total_polestars ?? 0} Polestars
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: colors.adminAccent }]}
+                        onPress={() => startEditTicket(t)}
+                      >
+                        <Text style={styles.actionBtnText}>Edit</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: colors.danger }]}
+                        onPress={() => handleDeleteTicket(t.id, t.title)}
+                      >
+                        <Text style={styles.actionBtnText}>Delete</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                )}
               </View>
             );
           }}
@@ -320,4 +433,6 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12 },
   chipTextActive: { fontSize: 12, color: '#FFF', fontWeight: '600' },
   listItem: { padding: 10, borderRadius: 8, gap: 4 },
+  actionBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6 },
+  actionBtnText: { color: '#FFFFFF', fontWeight: '600', fontSize: 12 },
 });

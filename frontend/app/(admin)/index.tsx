@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { apiFetch } from '../../src/api/client';
+import { MentorHistoryModal } from '../../src/components/MentorHistoryModal';
 import { PageHeaderCard } from '../../src/components/PageHeaderCard';
 import { PaginatedListSection } from '../../src/components/PaginatedListSection';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -30,6 +31,7 @@ export default function AdminOverviewScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [historyPolestarId, setHistoryPolestarId] = useState<number | null>(null);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -153,6 +155,9 @@ export default function AdminOverviewScreen() {
                   <Text style={sharedStyles.muted}>
                     {new Date(s.session_datetime).toLocaleString()} • {s.ticket_title || 'General'}
                   </Text>
+                  {s.notes ? (
+                    <Text style={{ color: colors.text, fontSize: 12 }}>Review: {s.notes}</Text>
+                  ) : null}
                 </View>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TouchableOpacity
@@ -195,10 +200,17 @@ export default function AdminOverviewScreen() {
           accentColor={colors.adminAccent}
           emptyText="No approved Polestars yet."
           renderItem={(p) => (
-            <View key={p.polestar_id} style={[styles.statRow, { borderTopColor: colors.border }]}>
+            <TouchableOpacity
+              key={p.polestar_id}
+              onPress={() => setHistoryPolestarId(p.polestar_id)}
+              style={[styles.statRow, { borderTopColor: colors.border }]}
+            >
               <View style={{ flex: 1 }}>
                 <Text style={{ fontWeight: '600', color: colors.text }}>{p.polestar_name}</Text>
                 <Text style={sharedStyles.muted}>{p.polestar_email}</Text>
+                <Text style={{ color: colors.adminAccent, fontSize: 12, fontWeight: '600', marginTop: 2 }}>
+                  View Full History &amp; Reviews →
+                </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={{ fontWeight: '700', color: colors.adminAccent }}>
@@ -208,10 +220,15 @@ export default function AdminOverviewScreen() {
                   Tickets: {p.tickets_completed}/{p.tickets_total} • Delayed: {p.delayed_count}
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
           )}
         />
       </View>
+
+      <MentorHistoryModal
+        polestarId={historyPolestarId}
+        onClose={() => setHistoryPolestarId(null)}
+      />
     </ScrollView>
   );
 }

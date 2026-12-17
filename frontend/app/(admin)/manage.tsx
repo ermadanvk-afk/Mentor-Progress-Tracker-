@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { apiFetch } from '../../src/api/client';
+import { MentorHistoryModal } from '../../src/components/MentorHistoryModal';
 import { PageHeaderCard } from '../../src/components/PageHeaderCard';
 import { PaginatedListSection } from '../../src/components/PaginatedListSection';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -32,15 +33,13 @@ export default function AdminManageScreen() {
   const [newMenteeName, setNewMenteeName] = useState<Record<number, string>>({});
   const [menteeMsg, setMenteeMsg] = useState<Record<number, string | null>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [historyPolestarId, setHistoryPolestarId] = useState<number | null>(null);
   const menteeTimers = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
 
   const loadData = useCallback(async () => {
-    const [usersRes, overviewRes] = await Promise.all([
-      apiFetch<PolestarWithMentees[]>('/api/admin/users'),
-      apiFetch<{ pending_access_requests: User[] }>('/api/admin/overview'),
-    ]);
-    setPolestars(usersRes);
-    setPendingUsers(overviewRes.pending_access_requests);
+    const usersRes = await apiFetch<PolestarWithMentees[]>('/api/admin/users');
+    setPendingUsers(usersRes.filter((u) => u.status === 'pending'));
+    setPolestars(usersRes.filter((u) => u.status !== 'pending'));
   }, []);
 
   useEffect(() => {
@@ -206,9 +205,17 @@ export default function AdminManageScreen() {
           emptyText="No Polestars registered yet."
           renderItem={(p) => (
             <View key={p.id} style={[styles.polestarBox, { backgroundColor: colors.surface }]}>
-              <Text style={sharedStyles.subheading}>
-                {p.name} ({p.email}) — {p.status.toUpperCase()}
-              </Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <Text style={[sharedStyles.subheading, { flex: 1 }]}>
+                  {p.name} ({p.email}) — {p.status.toUpperCase()}
+                </Text>
+                <TouchableOpacity
+                  style={[styles.smallBtn, { backgroundColor: colors.adminAccent }]}
+                  onPress={() => setHistoryPolestarId(p.id)}
+                >
+                  <Text style={styles.smallBtnText}>Full History</Text>
+                </TouchableOpacity>
+              </View>
               <Text style={sharedStyles.muted}>Mentees ({p.mentees.length}):</Text>
               {p.mentees.length === 0 ? (
                 <Text style={sharedStyles.muted}>No mentees assigned.</Text>
@@ -256,6 +263,11 @@ export default function AdminManageScreen() {
           )}
         />
       </View>
+
+      <MentorHistoryModal
+        polestarId={historyPolestarId}
+        onClose={() => setHistoryPolestarId(null)}
+      />
     </ScrollView>
   );
 }

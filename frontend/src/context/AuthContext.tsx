@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { apiFetch, getStoredToken, setStoredToken } from '../api/client';
 import { User } from '../types';
 
@@ -18,20 +19,50 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function getCachedUser(): User | null {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('polestar_user');
+      return raw ? (JSON.parse(raw) as User) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function setCachedUser(u: User | null): void {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    if (u) {
+      window.localStorage.setItem('polestar_user', JSON.stringify(u));
+    } else {
+      window.localStorage.removeItem('polestar_user');
+    }
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialToken = getStoredToken();
+  const initialUser = initialToken ? getCachedUser() : null;
+  const [user, setUser] = useState<User | null>(initialUser);
+  // Render immediately if we have a cached user; validate in background
+  const [loading, setLoading] = useState<boolean>(Boolean(initialToken && !initialUser));
 
   useEffect(() => {
     const token = getStoredToken();
     if (!token) {
+      setCachedUser(null);
       setLoading(false);
       return;
     }
     apiFetch<User>('/api/auth/me')
-      .then((me) => setUser(me))
+      .then((me) => {
+        setUser(me);
+        setCachedUser(me);
+      })
       .catch(() => {
         setStoredToken(null);
+        setCachedUser(null);
         setUser(null);
       })
       .finally(() => setLoading(false));
@@ -54,6 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.status === 'approved' && res.access_token && res.user) {
       setStoredToken(res.access_token);
+      setCachedUser(res.user);
       setUser(res.user);
     }
     return { status: res.status, message: res.message };
@@ -76,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   function logout() {
     setStoredToken(null);
+    setCachedUser(null);
     setUser(null);
   }
 

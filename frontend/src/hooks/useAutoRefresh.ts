@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
  * Automatically refreshes a screen when it gains focus, when the browser tab
  * becomes visible/focused, and on a background polling interval while active.
  */
-export function useAutoRefresh(refreshFn: (silent?: boolean) => void | Promise<void>, intervalMs = 4000) {
+export function useAutoRefresh(refreshFn: (silent?: boolean) => void | Promise<void>, intervalMs = 30000) {
   const fnRef = useRef(refreshFn);
   fnRef.current = refreshFn;
 
