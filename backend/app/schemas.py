@@ -174,3 +174,47 @@ class MonthlyBroadcastOut(BaseModel):
     month: str
     summary_payload: dict
     published_at: datetime
+
+
+class EmailTemplateInfo(BaseModel):
+    key: str
+    label: str
+    description: str
+    accent_start: str
+    accent_end: str
+
+
+class EmailPreviewRequest(BaseModel):
+    polestar_id: int
+    template_key: str = Field(pattern="^(progress_update|session_reminder|lagging_warning)$")
+    custom_note: Optional[str] = None
+
+
+class EmailPreviewResponse(BaseModel):
+    polestar_id: int
+    recipient_email: str
+    recipient_name: str
+    template_key: str
+    subject: str
+    html_body: str
+    text_body: str
+    stats: dict
+
+
+class EmailSendRequest(BaseModel):
+    polestar_id: int
+    template_key: str = Field(pattern="^(progress_update|session_reminder|lagging_warning)$")
+    custom_note: Optional[str] = None
+
+
+class EmailLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    polestar_id: int
+    template_key: str
+    subject: str
+    custom_note: Optional[str] = None
+    recipient_email: str
+    status: str
+    error_message: Optional[str] = None
+    sent_at: datetime

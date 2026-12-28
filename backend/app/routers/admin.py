@@ -5,10 +5,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth import require_admin
+from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import Mentee, MonthlyBroadcast, Query, SessionLog, Ticket, User
+from app.email_service import (
+    gather_mentor_progress_stats,
+    list_email_templates,
+    render_mentor_email,
+    send_via_apps_script,
+)
+from app.models import EmailLog, Mentee, MonthlyBroadcast, Query, SessionLog, Ticket, User
 from app.schemas import (
     BroadcastMonthRequest,
+    EmailLogOut,
+    EmailPreviewRequest,
+    EmailPreviewResponse,
+    EmailSendRequest,
+    EmailTemplateInfo,
     MenteeCreate,
     MenteeOut,
     MonthlyBroadcastOut,
@@ -385,11 +397,19 @@ async def get_polestar_history(
         for q in queries_res.scalars().all()
     ]
 
+    email_logs_res = await db.execute(
+        select(EmailLog)
+        .where(EmailLog.polestar_id == polestar_id)
+        .order_by(desc(EmailLog.sent_at))
+    )
+    email_logs = [EmailLogOut.model_validate(e) for e in email_logs_res.scalars().all()]
+
     return {
         "polestar": UserOut.model_validate(polestar),
         "mentees": [MenteeOut.model_validate(m) for m in polestar.mentees if m.is_active],
         "sessions": sessions,
         "queries": queries,
+        "email_logs": email_logs,
     }
 
 
@@ -494,3 +514,83 @@ async def broadcast_monthly_progress(
     await db.commit()
     await db.refresh(broadcast)
     return MonthlyBroadcastOut.model_validate(broadcast)
+
+
+@router.get("/emails/templates", response_model=list[EmailTemplateInfo])
+async def get_email_templates(_: User = Depends(require_admin)):
+    return list_email_templates()
+
+
+@router.post("/emails/preview", response_model=EmailPreviewResponse)
+async def preview_mentor_email(
+    body: EmailPreviewRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(User).where(User.id == body.polestar_id, User.role == "polestar"))
+    polestar = res.scalar_one_or_none()
+    if polestar is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Polestar not found")
+
+    stats = await gather_mentor_progress_stats(db, polestar)
+    subject, html_body, text_body = render_mentor_email(
+        body.template_key, stats, body.custom_note
+    )
+    return EmailPreviewResponse(
+        polestar_id=polestar.id,
+        recipient_email=polestar.email,
+        recipient_name=polestar.name,
+        template_key=body.template_key,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        stats=stats,
+    )
+
+
+@router.post("/emails/send", response_model=EmailLogOut, status_code=status.HTTP_201_CREATED)
+async def send_mentor_email(
+    body: EmailSendRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    res = await db.execute(select(User).where(User.id == body.polestar_id, User.role == "polestar"))
+    polestar = res.scalar_one_or_none()
+    if polestar is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Polestar not found")
+
+    stats = await gather_mentor_progress_stats(db, polestar)
+    subject, html_body, text_body = render_mentor_email(
+        body.template_key, stats, body.custom_note
+    )
+
+    email_status = "sent"
+    error_message: str | None = None
+    try:
+        await send_via_apps_script(settings, polestar.email, subject, html_body, text_body)
+    except Exception as exc:
+        email_status = "failed"
+        error_message = str(exc)
+
+    log_entry = EmailLog(
+        polestar_id=polestar.id,
+        sent_by=admin.id,
+        template_key=body.template_key,
+        subject=subject,
+        custom_note=(body.custom_note or "").strip() or None,
+        recipient_email=polestar.email,
+        status=email_status,
+        error_message=error_message,
+    )
+    db.add(log_entry)
+    await db.commit()
+    await db.refresh(log_entry)
+
+    if email_status == "failed":
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to send email: {error_message}",
+        )
+
+    return EmailLogOut.model_validate(log_entry)

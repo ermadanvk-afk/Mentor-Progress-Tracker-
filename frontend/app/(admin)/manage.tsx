@@ -11,6 +11,7 @@ import { apiFetch } from '../../src/api/client';
 import { MentorHistoryModal } from '../../src/components/MentorHistoryModal';
 import { PageHeaderCard } from '../../src/components/PageHeaderCard';
 import { PaginatedListSection } from '../../src/components/PaginatedListSection';
+import { SendEmailModal } from '../../src/components/SendEmailModal';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useAutoRefresh } from '../../src/hooks/useAutoRefresh';
 import { makeSharedStyles } from '../../src/theme';
@@ -34,6 +35,7 @@ export default function AdminManageScreen() {
   const [menteeMsg, setMenteeMsg] = useState<Record<number, string | null>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [historyPolestarId, setHistoryPolestarId] = useState<number | null>(null);
+  const [emailTarget, setEmailTarget] = useState<{ id: number; name: string; email: string } | null>(null);
   const menteeTimers = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
 
   const loadData = useCallback(async () => {
@@ -205,16 +207,24 @@ export default function AdminManageScreen() {
           emptyText="No Polestars registered yet."
           renderItem={(p) => (
             <View key={p.id} style={[styles.polestarBox, { backgroundColor: colors.surface }]}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Text style={[sharedStyles.subheading, { flex: 1 }]}>
                   {p.name} ({p.email}) — {p.status.toUpperCase()}
                 </Text>
-                <TouchableOpacity
-                  style={[styles.smallBtn, { backgroundColor: colors.adminAccent }]}
-                  onPress={() => setHistoryPolestarId(p.id)}
-                >
-                  <Text style={styles.smallBtnText}>Full History</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.smallBtn, { backgroundColor: colors.primary }]}
+                    onPress={() => setEmailTarget({ id: p.id, name: p.name, email: p.email })}
+                  >
+                    <Text style={styles.smallBtnText}>Send Mail</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.smallBtn, { backgroundColor: colors.adminAccent }]}
+                    onPress={() => setHistoryPolestarId(p.id)}
+                  >
+                    <Text style={styles.smallBtnText}>Full History</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
               <Text style={sharedStyles.muted}>Mentees ({p.mentees.length}):</Text>
               {p.mentees.length === 0 ? (
@@ -267,6 +277,15 @@ export default function AdminManageScreen() {
       <MentorHistoryModal
         polestarId={historyPolestarId}
         onClose={() => setHistoryPolestarId(null)}
+      />
+
+      <SendEmailModal
+        polestar={emailTarget}
+        onClose={() => setEmailTarget(null)}
+        onSent={(text) => {
+          setFeedback(text);
+          setTimeout(() => setFeedback(null), 3500);
+        }}
       />
     </ScrollView>
   );

@@ -11,7 +11,7 @@ import {
 import { apiFetch } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { makeSharedStyles } from '../theme';
-import { Mentee, QueryItem, SessionLog, User } from '../types';
+import { EmailLogItem, Mentee, QueryItem, SessionLog, User } from '../types';
 import { PaginatedListSection } from './PaginatedListSection';
 
 interface MentorHistoryResponse {
@@ -19,6 +19,7 @@ interface MentorHistoryResponse {
   mentees: Mentee[];
   sessions: SessionLog[];
   queries: QueryItem[];
+  email_logs?: EmailLogItem[];
 }
 
 interface MentorHistoryModalProps {
@@ -200,6 +201,50 @@ export function MentorHistoryModal({ polestarId, onClose }: MentorHistoryModalPr
                         <Text style={{ fontWeight: '700' }}>Mentor Reply: </Text>
                         {q.response ? q.response : 'Awaiting reply'}
                       </Text>
+                    </View>
+                  )}
+                />
+              </View>
+
+              {/* Sent Email Updates */}
+              <View style={sharedStyles.card}>
+                <Text style={sharedStyles.subheading}>
+                  Sent Email Updates ({data.email_logs?.length || 0})
+                </Text>
+                <PaginatedListSection
+                  items={data.email_logs || []}
+                  pageSize={5}
+                  accentColor={colors.adminAccent}
+                  emptyText="No automated emails sent to this mentor yet."
+                  renderItem={(e) => (
+                    <View key={e.id} style={[styles.itemBox, { backgroundColor: colors.surface }]}>
+                      <View style={styles.rowBetween}>
+                        <Text style={{ fontWeight: '700', color: colors.text, fontSize: 13, flex: 1 }}>
+                          {e.subject}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: e.status === 'sent' ? colors.success : colors.danger,
+                          }}
+                        >
+                          {e.status.toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text style={sharedStyles.muted}>
+                        Template: {e.template_key} • {new Date(e.sent_at).toLocaleString()}
+                      </Text>
+                      {e.custom_note ? (
+                        <Text style={{ color: colors.text, fontSize: 12 }}>
+                          Note: {e.custom_note}
+                        </Text>
+                      ) : null}
+                      {e.error_message ? (
+                        <Text style={{ color: colors.danger, fontSize: 12 }}>
+                          Error: {e.error_message}
+                        </Text>
+                      ) : null}
                     </View>
                   )}
                 />

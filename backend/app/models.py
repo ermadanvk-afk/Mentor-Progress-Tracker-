@@ -100,3 +100,18 @@ class MonthlyBroadcast(Base):
     summary_payload: Mapped[dict] = mapped_column(JSON, nullable=False)
     published_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EmailLog(Base):
+    __tablename__ = "email_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    polestar_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    sent_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    template_key: Mapped[str] = mapped_column(String(50), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    custom_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    recipient_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="sent", nullable=False)  # sent | failed
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

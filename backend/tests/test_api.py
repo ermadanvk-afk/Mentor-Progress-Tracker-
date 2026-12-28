@@ -256,3 +256,47 @@ async def test_full_polestar_workflow():
             headers=admin_headers,
         )
         assert res_del_ticket.status_code == 204
+
+        # 13. Email templates, live preview (with HTML escaping), send (mocked), and email_logs
+        res_tpls = await client.get("/api/admin/emails/templates", headers=admin_headers)
+        assert res_tpls.status_code == 200
+        assert {t["key"] for t in res_tpls.json()} == {
+            "progress_update",
+            "session_reminder",
+            "lagging_warning",
+        }
+
+        res_prev = await client.post(
+            "/api/admin/emails/preview",
+            headers=admin_headers,
+            json={
+                "polestar_id": polestar1_id,
+                "template_key": "lagging_warning",
+                "custom_note": "Please reply <script>alert(1)</script>",
+            },
+        )
+        assert res_prev.status_code == 200
+        prev_data = res_prev.json()
+        assert prev_data["stats"]["total_sessions"] == 1
+        assert "<script>" not in prev_data["html_body"]
+        assert "&lt;script&gt;" in prev_data["html_body"]
+        assert "linear-gradient" in prev_data["html_body"]
+
+        from unittest.mock import AsyncMock, patch
+        with patch("app.routers.admin.send_via_apps_script", new=AsyncMock(return_value=None)):
+            res_send = await client.post(
+                "/api/admin/emails/send",
+                headers=admin_headers,
+                json={
+                    "polestar_id": polestar1_id,
+                    "template_key": "progress_update",
+                    "custom_note": "Great work this week!",
+                },
+            )
+            assert res_send.status_code == 201
+            assert res_send.json()["status"] == "sent"
+
+        res_hist2 = await client.get(f"/api/admin/polestars/{polestar1_id}/history", headers=admin_headers)
+        assert res_hist2.status_code == 200
+        assert len(res_hist2.json()["email_logs"]) == 1
+        assert res_hist2.json()["email_logs"][0]["template_key"] == "progress_update"

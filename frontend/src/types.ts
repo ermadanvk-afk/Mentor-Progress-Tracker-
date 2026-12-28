@@ -90,3 +90,23 @@ export interface MonthlyBroadcast {
   };
   published_at: string;
 }
+
+export interface EmailTemplateInfo {
+  key: 'progress_update' | 'session_reminder' | 'lagging_warning';
+  label: string;
+  description: string;
+  accent_start: string;
+  accent_end: string;
+}
+
+export interface EmailLogItem {
+  id: number;
+  polestar_id: number;
+  template_key: string;
+  subject: string;
+  custom_note?: string | null;
+  recipient_email: string;
+  status: 'sent' | 'failed';
+  error_message?: string | null;
+  sent_at: string;
+}

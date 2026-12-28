@@ -12,6 +12,7 @@ import { apiFetch } from '../../src/api/client';
 import { MentorHistoryModal } from '../../src/components/MentorHistoryModal';
 import { PageHeaderCard } from '../../src/components/PageHeaderCard';
 import { PaginatedListSection } from '../../src/components/PaginatedListSection';
+import { SendEmailModal } from '../../src/components/SendEmailModal';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useAutoRefresh } from '../../src/hooks/useAutoRefresh';
 import { makeSharedStyles } from '../../src/theme';
@@ -32,6 +33,10 @@ export default function AdminOverviewScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [historyPolestarId, setHistoryPolestarId] = useState<number | null>(null);
+  const [emailTarget, setEmailTarget] = useState<{
+    polestar: { id: number; name: string; email: string };
+    template: 'progress_update' | 'session_reminder' | 'lagging_warning';
+  } | null>(null);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -118,20 +123,41 @@ export default function AdminOverviewScreen() {
                 {
                   backgroundColor:
                     a.alert_type === 'missing_session' ? colors.dangerBg : colors.warningBg,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
                 },
               ]}
             >
-              <Text style={{ fontWeight: '700', color: colors.text }}>
-                {a.polestar_name} ({a.polestar_email})
-              </Text>
-              <Text
-                style={{
-                  fontSize: 13,
-                  color: a.alert_type === 'missing_session' ? colors.danger : colors.warning,
-                }}
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontWeight: '700', color: colors.text }}>
+                  {a.polestar_name} ({a.polestar_email})
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    color: a.alert_type === 'missing_session' ? colors.danger : colors.warning,
+                  }}
+                >
+                  {a.message}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.smallBtn, { backgroundColor: colors.danger }]}
+                onPress={() =>
+                  setEmailTarget({
+                    polestar: {
+                      id: a.polestar_id,
+                      name: a.polestar_name,
+                      email: a.polestar_email,
+                    },
+                    template: 'lagging_warning',
+                  })
+                }
               >
-                {a.message}
-              </Text>
+                <Text style={styles.smallBtnText}>Send Alert</Text>
+              </TouchableOpacity>
             </View>
           )}
         />
@@ -200,27 +226,44 @@ export default function AdminOverviewScreen() {
           accentColor={colors.adminAccent}
           emptyText="No approved Polestars yet."
           renderItem={(p) => (
-            <TouchableOpacity
+            <View
               key={p.polestar_id}
-              onPress={() => setHistoryPolestarId(p.polestar_id)}
               style={[styles.statRow, { borderTopColor: colors.border }]}
             >
-              <View style={{ flex: 1 }}>
+              <TouchableOpacity
+                style={{ flex: 1 }}
+                onPress={() => setHistoryPolestarId(p.polestar_id)}
+              >
                 <Text style={{ fontWeight: '600', color: colors.text }}>{p.polestar_name}</Text>
                 <Text style={sharedStyles.muted}>{p.polestar_email}</Text>
                 <Text style={{ color: colors.adminAccent, fontSize: 12, fontWeight: '600', marginTop: 2 }}>
                   View Full History &amp; Reviews →
                 </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
+              </TouchableOpacity>
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
                 <Text style={{ fontWeight: '700', color: colors.adminAccent }}>
                   {p.sessions_count} sessions ({p.avg_attendance_pct}% att)
                 </Text>
                 <Text style={sharedStyles.muted}>
                   Tickets: {p.tickets_completed}/{p.tickets_total} • Delayed: {p.delayed_count}
                 </Text>
+                <TouchableOpacity
+                  style={[styles.smallBtn, { backgroundColor: colors.primary }]}
+                  onPress={() =>
+                    setEmailTarget({
+                      polestar: {
+                        id: p.polestar_id,
+                        name: p.polestar_name,
+                        email: p.polestar_email,
+                      },
+                      template: 'progress_update',
+                    })
+                  }
+                >
+                  <Text style={styles.smallBtnText}>Send Mail</Text>
+                </TouchableOpacity>
               </View>
-            </TouchableOpacity>
+            </View>
           )}
         />
       </View>
@@ -228,6 +271,13 @@ export default function AdminOverviewScreen() {
       <MentorHistoryModal
         polestarId={historyPolestarId}
         onClose={() => setHistoryPolestarId(null)}
+      />
+
+      <SendEmailModal
+        polestar={emailTarget?.polestar || null}
+        initialTemplate={emailTarget?.template}
+        onClose={() => setEmailTarget(null)}
+        onSent={(text) => setMsg(text)}
       />
     </ScrollView>
   );

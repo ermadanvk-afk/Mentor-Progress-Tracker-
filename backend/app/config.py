@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
     cors_origins: str = "http://localhost:8081,http://localhost:19006,http://localhost:3000"
     dev_auth_bypass: bool = False
+    mail_webhook_url: str = ""
+    mail_webhook_secret: str = ""
+    mail_from_name: str = "Polestar Coordinator"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
